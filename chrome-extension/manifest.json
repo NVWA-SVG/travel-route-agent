@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Travel Route Agent · 小红书攻略剪藏助手",
+  "version": "1.0.0",
+  "description": "一键读取当前已打开网页（小红书/大众点评/马蜂窝）的正文与可见评论，推送到本地 Travel Route Agent。",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*",
+    "http://localhost:8000/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "剪藏攻略到路线规划助手"
+  }
+}
