@@ -1,10 +1,11 @@
-"""Tool 2: Search public travel guides or ingest pasted Xiaohongshu notes."""
+"""Tool 2: Search public travel guides, browser-render deep articles, or ingest pasted notes."""
 
 from __future__ import annotations
 
 import time
 
 from backend.agent.tools.base import timed_trace
+from backend.research.browser_research import research_travel_via_browser
 from backend.research.web_search import research_travel_via_web
 from backend.schemas import ResearchMode, SourceItem, ToolTrace, TravelIntent
 
@@ -45,12 +46,66 @@ async def search_travel_knowledge(
         )
         return "", [], "AI 极速知识规划", warnings, trace
 
-    # web_search mode
+    if research_mode == "deep_browser":
+        deep_res = await research_travel_via_browser(
+            query=query,
+            city=intent.city,
+            area_focus=intent.area_focus,
+            use_cache=use_cache,
+            custom_queries=intent.search_queries,
+        )
+        warnings.extend(str(w) for w in (deep_res.get("warnings") or []) if w)
+        if deep_res.get("ok") and deep_res.get("text"):
+            raw_text = str(deep_res["text"])
+            source_label = (
+                "Browser 深度调研（命中缓存）"
+                if deep_res.get("from_cache")
+                else "Browser 深度调研（长文精读+二次避雷）"
+            )
+            sources = [
+                SourceItem(**src)
+                for src in (deep_res.get("sources") or [])
+                if isinstance(src, dict) and src.get("url")
+            ]
+            pages_read = int(deep_res.get("browser_pages_read") or 0)
+            followups = int(deep_res.get("followup_count") or 0)
+            total_chars = int(deep_res.get("total_chars") or len(raw_text))
+            trace = timed_trace(
+                tool_name="search_travel_knowledge",
+                title="Browser Agent 深度调研",
+                phase="research",
+                status="ok",
+                start_ts=start_ts,
+                summary=(
+                    f"{source_label}：精读 {pages_read} 篇公开长文"
+                    f" + {followups} 条二次避雷补充（共 {total_chars} 字）"
+                ),
+            )
+            return raw_text, sources, source_label, warnings, trace
+
+        err = str(
+            deep_res.get("error")
+            or "Browser 深度调研暂未获取到有效结果，已自动切换为 AI 极速规划。"
+        )
+        warnings.append(err)
+        trace = timed_trace(
+            tool_name="search_travel_knowledge",
+            title="Browser Agent 深度调研",
+            phase="research",
+            status="fallback",
+            start_ts=start_ts,
+            summary=err,
+        )
+        return "", [], "AI 极速规划（深度调研回退）", warnings, trace
+
+    # web_search mode (filtered + public article HTTP enrichment)
     web_res = await research_travel_via_web(
         query=query,
         city=intent.city,
         use_cache=use_cache,
         custom_queries=intent.search_queries,
+        enrich_articles=True,
+        max_enrich=3,
     )
     if web_res.get("ok") and web_res.get("text"):
         raw_text = str(web_res["text"])
@@ -58,7 +113,7 @@ async def search_travel_knowledge(
         source_label = (
             f"{provider_label}（命中缓存）"
             if web_res.get("from_cache")
-            else f"{provider_label}（实时检索）"
+            else f"{provider_label}（搜+正文精读）"
         )
         sources = [
             SourceItem(**src)
@@ -66,17 +121,22 @@ async def search_travel_knowledge(
             if isinstance(src, dict) and src.get("url")
         ]
         xhs_count = sum(1 for s in sources if "xiaohongshu.com" in s.domain)
+        enriched_count = int(web_res.get("enriched_count") or 0)
+        total_chars = int(web_res.get("total_chars") or len(raw_text))
         trace = timed_trace(
             tool_name="search_travel_knowledge",
             title="全网/小红书攻略检索",
             phase="research",
             status="ok",
             start_ts=start_ts,
-            summary=f"{source_label}：获取 {len(sources)} 条公开来源（含 {xhs_count} 条小红书攻略）",
+            summary=(
+                f"{source_label}：获取 {len(sources)} 条来源（含 {xhs_count} 条小红书），"
+                f"精读 {enriched_count} 篇公开正文（共 {total_chars} 字）"
+            ),
         )
         return raw_text, sources, source_label, warnings, trace
 
-    err = str(web_res.get("error") or "联网检索暂未返回有效结果，已自动切换为 AI 极速规划。")
+    err = str(web_res.get("error") or "联网检索暂未获取到有效攻略结果，已自动切换为 AI 极速规划。")
     warnings.append(err)
     trace = timed_trace(
         tool_name="search_travel_knowledge",
@@ -84,6 +144,6 @@ async def search_travel_knowledge(
         phase="research",
         status="fallback",
         start_ts=start_ts,
-        summary="联网检索未命中有效结果，已降级为模型内置知识梳理",
+        summary=err,
     )
-    return "", [], "AI 智能规划（联网检索无结果自动切换）", warnings, trace
+    return "", [], "AI 极速规划（检索回退）", warnings, trace

@@ -29,7 +29,7 @@ TOOL_REGISTRY: list[ToolSpec] = [
         name="search_travel_knowledge",
         title="全网/小红书攻略检索",
         phase="research",
-        description="按意图检索词并发检索公开小红书攻略与高分评价（或读取用户粘贴笔记），去重并缓存。",
+        description="按意图检索词并发检索公开小红书攻略与高分评价（去噪+二级精读公开长文，支持 Browser 深度调研或粘贴笔记），去重并缓存。",
     ),
     ToolSpec(
         name="synthesize_poi_knowledge",

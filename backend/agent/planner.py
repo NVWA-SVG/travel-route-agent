@@ -124,7 +124,7 @@ async def generate_plan_stream(req: PlanRequest) -> AsyncIterator[dict[str, Any]
 
     default_route = routes[0]
     effective_mode = req.research_mode
-    if req.research_mode == "web_search" and trace_search.status == "fallback":
+    if req.research_mode in {"web_search", "deep_browser"} and trace_search.status == "fallback":
         effective_mode = "llm_fast"
 
     plan = TravelPlanResponse(

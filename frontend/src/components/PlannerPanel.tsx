@@ -12,6 +12,7 @@ import {
   Loader2,
   MapPin,
   RefreshCw,
+  Search,
   Sparkles,
   Trash2,
   Zap,
@@ -294,7 +295,7 @@ export function PlannerPanel({
               </span>
             )}
           </div>
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-2 gap-1">
             <button
               type="button"
               onClick={() => setResearchMode('web_search')}
@@ -303,9 +304,23 @@ export function PlannerPanel({
                   ? 'bg-rose-500 text-white shadow-xs'
                   : 'bg-white text-slate-700 hover:bg-slate-100'
               }`}
+              title="过滤低质站并并发精读公开攻略正文"
             >
-              <Globe className="h-3 w-3" />
-              联网调研
+              <Globe className="h-3 w-3 shrink-0" />
+              <span>联网调研（搜+精读）</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setResearchMode('deep_browser')}
+              className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
+                researchMode === 'deep_browser'
+                  ? 'bg-rose-500 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+              title="使用无头浏览器精读长文并二次检索避雷评价"
+            >
+              <Search className="h-3 w-3 shrink-0" />
+              <span>Browser 深度</span>
             </button>
             <button
               type="button"
@@ -316,8 +331,8 @@ export function PlannerPanel({
                   : 'bg-white text-slate-700 hover:bg-slate-100'
               }`}
             >
-              <Zap className="h-3 w-3" />
-              极速规划
+              <Zap className="h-3 w-3 shrink-0" />
+              <span>极速规划（免联网）</span>
             </button>
             <button
               type="button"
@@ -328,10 +343,18 @@ export function PlannerPanel({
                   : 'bg-white text-slate-700 hover:bg-slate-100'
               }`}
             >
-              <FileText className="h-3 w-3" />
-              贴笔记
+              <FileText className="h-3 w-3 shrink-0" />
+              <span>贴笔记（全文/剪藏）</span>
             </button>
           </div>
+
+          {researchMode === 'deep_browser' && (
+            <p className="mt-1.5 rounded-lg bg-sky-50/90 px-2 py-1.5 text-[10px] leading-relaxed text-sky-900 ring-1 ring-sky-200/70">
+              {searchStatus?.browser_ready === false
+                ? '未检测到 Playwright 浏览器依赖，将自动使用公开正文 HTTP 精读 + 二次避雷检索。'
+                : '启动本地无头浏览器精读 3~4 篇公开攻略长文并二次检索避雷（约 15~25 秒，自动跳过需登录站点）。'}
+            </p>
+          )}
 
           {researchMode === 'paste_notes' && (
             <div className="mt-2 space-y-1.5">

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 Category = Literal["attraction", "food", "hotel"]
 TravelMode = Literal["walking", "transit", "driving", "riding", "hybrid"]
-ResearchMode = Literal["web_search", "llm_fast", "paste_notes"]
+ResearchMode = Literal["web_search", "deep_browser", "llm_fast", "paste_notes"]
 VehicleAccess = Literal["direct", "nearby_parking", "pedestrian_only"]
 BusinessStatus = Literal["open", "closed_on_day", "unverified", "unknown"]
 ToolPhase = Literal["research", "knowledge", "planning"]

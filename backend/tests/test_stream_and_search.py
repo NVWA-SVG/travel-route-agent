@@ -12,7 +12,14 @@ from fastapi.testclient import TestClient
 from backend import config
 from backend.agent.tools.search_tool import search_travel_knowledge
 from backend.main import app
-from backend.research.web_search import _decode_ddg_url
+from backend.research.browser_research import _extract_followup_queries
+from backend.research.web_search import (
+    _decode_ddg_url,
+    extract_readable_text,
+    filter_and_rank_results,
+    is_gated_page,
+    research_travel_via_web,
+)
 from backend.schemas import POIItem, TravelIntent
 from backend.storage import db
 
@@ -47,6 +54,133 @@ async def test_search_travel_knowledge_paste_notes_mode() -> None:
     assert "粘贴" in label
     assert warnings == []
     assert trace.status == "ok"
+
+
+def test_filter_and_rank_results_and_html_extraction() -> None:
+    items = [
+        {"title": "百度文库水文", "url": "https://wenku.baidu.com/view/1.html", "snippet": "模板攻略", "domain": "wenku.baidu.com"},
+        {"title": "普通博客", "url": "https://blog.example.com/a", "snippet": "普通游玩", "domain": "blog.example.com"},
+        {"title": "马蜂窝长文", "url": "https://www.mafengwo.cn/i/2.html", "snippet": "详细美食", "domain": "mafengwo.cn"},
+        {"title": "小红书笔记", "url": "https://www.xiaohongshu.com/explore/3", "snippet": "实拍推荐", "domain": "xiaohongshu.com"},
+    ]
+    ranked = filter_and_rank_results(items, limit=10)
+    domains = [r["domain"] for r in ranked]
+    assert "wenku.baidu.com" not in domains
+    assert domains == ["xiaohongshu.com", "mafengwo.cn", "blog.example.com"]
+
+    sample_html = """
+    <html><body>
+      <nav>首页 登录 注册 广告栏</nav>
+      <article>
+        <h1>广州越秀老城美食攻略</h1>
+        <p>第一站推荐去西华路喝英姐鲜奶，人均15元非常香浓，每天清晨现熬水牛奶口碑极佳。</p>
+        <p>第二站去惠食佳吃啫啫煲，建议下午五点前取号避免排队，黄鳝煲和生蚝煲都非常值得一试。</p>
+        <p>第三站顺路逛北京路步行街和大佛古寺，晚上灯光很有氛围，还可以买点老字号手信。</p>
+        <p>第四站晚上再去文明路喝一碗达杨原味炖品或者百花甜品店双皮奶，一天行程轻松顺路不绕路。</p>
+      </article>
+      <footer>版权所有</footer>
+    </body></html>
+    """
+    extracted = extract_readable_text(sample_html, max_chars=500)
+    assert "英姐鲜奶" in extracted
+    assert "广告栏" not in extracted
+    assert is_gated_page(extracted) is False
+    assert is_gated_page("请登录后查看全文，完成滑动验证") is True
+    assert is_gated_page("短文本") is True
+
+
+@pytest.mark.anyio
+async def test_web_search_enriches_public_articles_and_skips_xhs_fetch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config, "CACHE_FILE", tmp_path / "cache.json")
+
+    async def fake_run_single(_client, q: str):
+        return [
+            {
+                "title": "小红书笔记",
+                "url": "https://www.xiaohongshu.com/explore/111",
+                "snippet": "小红书摘要推荐1",
+                "domain": "xiaohongshu.com",
+            },
+            {
+                "title": "马蜂窝西湖深挖",
+                "url": "https://www.mafengwo.cn/i/222.html",
+                "snippet": "马蜂窝摘要",
+                "domain": "mafengwo.cn",
+            },
+        ]
+
+    fetched_urls: list[str] = []
+
+    async def fake_fetch(_client, url: str, max_chars: int = 1200):
+        fetched_urls.append(url)
+        return "正文实测：知味观鲜肉小笼清晨八点半开门，避雷节假日正午排队超过一小时。"
+
+    with (
+        patch("backend.research.web_search._run_single_query", side_effect=fake_run_single),
+        patch("backend.research.web_search._fetch_public_article_http", side_effect=fake_fetch),
+    ):
+        res = await research_travel_via_web(
+            query="杭州西湖美食",
+            city="杭州",
+            use_cache=False,
+            custom_queries=["杭州西湖美食"],
+            enrich_articles=True,
+            max_enrich=3,
+        )
+
+    assert res["ok"] is True
+    assert res["enriched_count"] == 1
+    assert fetched_urls == ["https://www.mafengwo.cn/i/222.html"]
+    assert "【公开攻略正文节选】" in res["text"]
+    assert "知味观鲜肉小笼" in res["text"]
+
+
+@pytest.mark.anyio
+async def test_deep_browser_search_tool_and_followup_queries() -> None:
+    followups = _extract_followup_queries(
+        "广州",
+        "越秀老城",
+        "推荐英姐鲜奶、惠食佳、英姐鲜奶，下午五点去吃北园酒家。",
+    )
+    assert len(followups) >= 1
+    assert any("避雷" in q for q in followups)
+
+    intent = TravelIntent(
+        city="广州",
+        area_focus="越秀老城",
+        search_queries=["广州越秀美食"],
+    )
+    mock_browser_res = {
+        "ok": True,
+        "from_cache": False,
+        "provider_label": "Browser 深度调研",
+        "text": "完整长文内容...\n【Browser Agent 精读公开攻略长文】\n详细店铺测评...",
+        "sources": [
+            {"title": "马蜂窝攻略", "url": "https://www.mafengwo.cn/i/9.html", "domain": "mafengwo.cn"}
+        ],
+        "browser_pages_read": 2,
+        "followup_count": 2,
+        "total_chars": 4200,
+        "warnings": [],
+    }
+    with patch(
+        "backend.agent.tools.search_tool.research_travel_via_browser",
+        new=AsyncMock(return_value=mock_browser_res),
+    ):
+        raw, sources, label, warnings, trace = await search_travel_knowledge(
+            query="广州越秀美食",
+            intent=intent,
+            research_mode="deep_browser",
+        )
+
+    assert "Browser Agent 精读公开攻略长文" in raw
+    assert len(sources) == 1
+    assert "Browser 深度调研" in label
+    assert warnings == []
+    assert trace.status == "ok"
+    assert "精读 2 篇公开长文" in trace.summary
 
 
 def test_plan_stream_sse_and_replan_with_mock_llm(isolated_env: Path) -> None:

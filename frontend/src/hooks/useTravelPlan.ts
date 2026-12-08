@@ -273,9 +273,11 @@ export function useTravelPlan(fitView: () => void) {
       setLiveTraces([]);
       setRefineReply(null);
       setLoadingHint(
-        params.research_mode === 'web_search'
-          ? '第 1/5 步 · 正在解析出行意图...'
-          : '正在启动多阶段路线规划...',
+        params.research_mode === 'deep_browser'
+          ? '第 1/5 步 · 正在启动 Browser 深度调研...'
+          : params.research_mode === 'web_search'
+            ? '第 1/5 步 · 正在解析出行意图...'
+            : '正在启动多阶段路线规划...',
       );
 
       try {

@@ -1,6 +1,6 @@
 export type Category = 'attraction' | 'food' | 'hotel';
 export type TravelMode = 'walking' | 'transit' | 'driving' | 'riding' | 'hybrid';
-export type ResearchMode = 'web_search' | 'llm_fast' | 'paste_notes';
+export type ResearchMode = 'web_search' | 'deep_browser' | 'llm_fast' | 'paste_notes';
 export type VehicleAccess = 'direct' | 'nearby_parking' | 'pedestrian_only';
 export type BusinessStatus = 'open' | 'closed_on_day' | 'unverified' | 'unknown';
 export type ToolPhase = 'research' | 'knowledge' | 'planning';
@@ -118,6 +118,7 @@ export interface SearchStatus {
   ready: boolean;
   provider: string;
   provider_label: string;
+  browser_ready?: boolean;
 }
 
 export interface ClientConfig {
